@@ -11,6 +11,28 @@ Wrapper to store ssm parameters and also the same values as a secret in secrets 
 
 For requirements regarding module structure: [style-guide-terraform.md](https://github.com/Flaconi/devops-docs/blob/master/doc/conventions/style-guide-terraform.md)
 
+## Values that must not reach the Terraform state
+
+`parameters` are stored in the Terraform state. Use `secret_parameters_wo` for values that must not be, such as private
+keys. They are added to the same Secrets Manager secret, but not created as SSM parameters.
+
+```hcl
+module "ssm_secrets" {
+  source = "github.com/Flaconi/terraform-aws-ssm-secrets?ref=<version>"
+
+  name_prefix = "/example/"
+  parameters  = [{ name = "sqs_arn", value = "arn:aws:sqs:eu-central-1:123456789012:example", type = "String" }]
+
+  secret_parameters_wo         = { client_key = var.client_key } # var.client_key must be ephemeral
+  secret_parameters_wo_version = 1
+}
+```
+
+- Increase `secret_parameters_wo_version` when one of the write-only values changes. Terraform cannot detect that itself.
+- A change of `parameters` also writes the secret again, including the write-only values.
+- Terraform overwrites the whole secret. Keys that were added by hand are lost on the next write.
+- Before removing both inputs, make sure that nothing uses these keys any more: the next apply removes them.
+
 <!-- TFDOCS_HEADER_START -->
 
 
@@ -84,6 +106,22 @@ list(object({
 ```
 
 Default: `[]`
+
+### <a name="input_secret_parameters_wo"></a> [secret\_parameters\_wo](#input\_secret\_parameters\_wo)
+
+Description: Additional keys of the Secrets Manager secret that must not reach the Terraform state or plan, e.g. private keys. Name to value. They are not created as SSM parameters. Needs `secret_parameters_wo_version`
+
+Type: `map(string)`
+
+Default: `{}`
+
+### <a name="input_secret_parameters_wo_version"></a> [secret\_parameters\_wo\_version](#input\_secret\_parameters\_wo\_version)
+
+Description: Version of `secret_parameters_wo`. Increase it when one of these values changes, Terraform cannot detect that itself
+
+Type: `number`
+
+Default: `null`
 
 <!-- TFDOCS_INPUTS_END -->
 
