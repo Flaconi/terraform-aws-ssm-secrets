@@ -2,7 +2,7 @@ ifneq (,)
 .error This Makefile requires GNU Make.
 endif
 
-.PHONY: help gen lint test _gen-main _gen-examples _gen-modules _lint-files _lint-fmt _lint-json _pull-tf _pull-tfdocs _pull-fl _pull-jl
+.PHONY: help gen lint test _test-unit _gen-main _gen-examples _gen-modules _lint-files _lint-fmt _lint-json _pull-tf _pull-tfdocs _pull-fl _pull-jl
 
 CURRENT_DIR     = $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 TF_EXAMPLES     = $(sort $(dir $(wildcard $(CURRENT_DIR)examples/*/)))
@@ -12,7 +12,7 @@ FL_IGNORE_PATHS = .git/,.github/,.terraform/,.idea/
 # -------------------------------------------------------------------------------------------------
 # Container versions
 # -------------------------------------------------------------------------------------------------
-TF_VERSION      = 1.5.7
+TF_VERSION      = 1.11.4
 TFDOCS_VERSION  = 0.16.0-0.34
 FL_VERSION      = latest-0.8
 JL_VERSION      = 1.6.0-0.14
@@ -41,7 +41,7 @@ TFDOCS_ARGS = --sort=false
 help:
 	@echo "gen        Generate terraform-docs output and replace in README.md's"
 	@echo "lint       Static source code analysis"
-	@echo "test       Integration tests"
+	@echo "test       Validate the examples and run the terraform test suite in tests/"
 
 
 # -------------------------------------------------------------------------------------------------
@@ -118,6 +118,30 @@ test: _pull-tf
 		fi; \
 		echo; \
 	)
+	@$(MAKE) --no-print-directory _test-unit
+
+# `terraform test` suite in tests/ against the root module, with a mocked AWS provider (no credentials).
+_test-unit: _pull-tf
+	@echo "################################################################################"
+	@echo "# terraform test (tests/*.tftest.hcl)"
+	@echo "################################################################################"
+	@if docker run $$(tty -s && echo "-it" || echo) --rm -v "$(CURRENT_DIR):/t" \
+		--workdir /t --network host \
+		hashicorp/terraform:$(TF_VERSION) \
+		init -lock=false -upgrade -reconfigure -input=false -backend=false \
+		&& docker run $$(tty -s && echo "-it" || echo) --rm -v "$(CURRENT_DIR):/t" \
+		--workdir /t --network host \
+		hashicorp/terraform:$(TF_VERSION) \
+		test; then \
+		echo "OK"; \
+		docker run --rm -v "$(CURRENT_DIR):/t" --workdir /t --network none --entrypoint=rm \
+			hashicorp/terraform:$(TF_VERSION) -rf .terraform/ .terraform.lock.hcl || true; \
+	else \
+		echo "Failed"; \
+		docker run --rm -v "$(CURRENT_DIR):/t" --workdir /t --network none --entrypoint=rm \
+			hashicorp/terraform:$(TF_VERSION) -rf .terraform/ .terraform.lock.hcl || true; \
+		exit 1; \
+	fi
 
 
 # -------------------------------------------------------------------------------------------------
